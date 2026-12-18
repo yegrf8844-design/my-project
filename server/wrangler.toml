@@ -1,0 +1,7 @@
+name = "svitlo-study"
+main = "worker.mjs"
+compatibility_date = "2025-05-01"
+workers_dev = true
+
+[observability]
+enabled = false

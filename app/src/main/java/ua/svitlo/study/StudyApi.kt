@@ -16,6 +16,7 @@ data class Access(val endpoint: String, val secret: String) {
         if (direct) {
             require(secret.startsWith("sk-")) { "Для OpenAI потрібен особистий ключ sk-…"}
         } else {
+            require(secret.length >= 32) { "Токен сервера має містити щонайменше 32 символи." }
             require(!secret.startsWith("sk-")) { "Не вводь ключ OpenAI у поле токена сервера." }
             val uri = runCatching { URI(endpoint) }.getOrNull()
             require(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&

@@ -24,7 +24,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        if (Build.VERSION.SDK_INT >= 30) androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         area = stack().apply { pad(20, 24) }
         val scroller = ScrollView(this).apply {
             setBackgroundColor(Ink.bg)
@@ -120,7 +120,7 @@ class MainActivity : Activity() {
             put(label("3 теми по 5 запитань. Розбери пояснення й повтори складні завдання.", 15, Ink.quiet), 6)
             put(action("Обрати тему") { topics() }, 14)
         }, 14)
-        area.put(action(if (vault.configured) "ШІ підключено  ·  Налаштування" else "Налаштувати OpenAI") { settings() }, 18)
+        area.put(action(if (vault.configured) "Доступ збережено  ·  Налаштування" else "Налаштувати OpenAI") { settings() }, 18)
         area.put(label("Для розпізнавання й тестів ключ не потрібен. Відповіді ШІ варто перевіряти.", 14, Ink.quiet), 12)
     }
 
