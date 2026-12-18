@@ -73,9 +73,8 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: false
-      - name: Compile instrumented test package
-        run: ./gradlew --console=plain -Pemulator assembleDebugAndroidTest assembleDebug
+          cache-read-only: true
+          gradle-version: '8.11.1'
       - name: Prepare a clean Android 11 emulator
         run: |
           set -euo pipefail
@@ -83,20 +82,31 @@ jobs:
           sdkbin="$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)")"
           export PATH="$sdkbin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           timeout 180 sdkmanager "emulator" "system-images;android-30;google_apis;x86_64" > "$RUNNER_TEMP/sdk.log" || { tail -c 1400 "$RUNNER_TEMP/sdk.log"; exit 1; }
-          echo no | avdmanager create avd --name study --package "system-images;android-30;google_apis;x86_64" --device pixel --force
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/test-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name study --path "$ANDROID_AVD_HOME/study.avd" --package "system-images;android-30;google_apis;x86_64" --device pixel --force
+          test -s "$ANDROID_AVD_HOME/study.avd/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/study.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/study.avd" > "$ANDROID_AVD_HOME/study.ini"
+          fi
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          emulator -list-avds | grep -x study
       - name: Run instrumentation tests
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd study -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
           trap 'timeout 8 adb emu kill || true' EXIT
-          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          sleep 4
+          kill -0 "$pid" || { tail -70 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 155 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          timeout 270 ./gradlew --console=plain -Pemulator connectedDebugAndroidTest || {
+          timeout 360 ./gradlew --console=plain -Pemulator connectedDebugAndroidTest || {
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
             adb logcat -d -s TestRunner AndroidRuntime | tail -90
             adb logcat -d -b crash | tail -100
