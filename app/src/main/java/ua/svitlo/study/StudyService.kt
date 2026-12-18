@@ -27,7 +27,9 @@ class StudyService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("float", MODE_PRIVATE) }
     private val vault by lazy { Vault(this) }
-    private var window: View? = null
+    @get:androidx.annotation.VisibleForTesting
+    internal var window: View? = null
+        private set
     private var editor: EditText? = null
     private var answer: Explanation? = null
     private var draft = ""
@@ -144,6 +146,11 @@ class StudyService : Service() {
                         if (moving && minimized) {
                             bubbleX = params.x; bubbleY = params.y
                             prefs.edit().putInt("x", bubbleX).putInt("y", bubbleY).apply()
+                            // Refresh accessibility bounds after the window has settled.
+                            view.post {
+                                if (window === view) view.sendAccessibilityEvent(
+                                    android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+                            }
                         } else if (moving) {
                             panelX = params.x; panelY = params.y
                         } else handle.performClick()

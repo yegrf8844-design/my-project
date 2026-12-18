@@ -85,19 +85,34 @@ class DeviceTest {
         }
     }
 
+    private fun buttonCenter(): android.graphics.Point {
+        var center = android.graphics.Point()
+        instrumentation.runOnMainSync {
+            val view = checkNotNull(StudyService.current?.window) { "No attached overlay" }
+            assertTrue(view.isShown && view.isAttachedToWindow)
+            assertEquals("Відкрити Світло", view.contentDescription)
+            val point = IntArray(2)
+            view.getLocationOnScreen(point)
+            center = android.graphics.Point(point[0] + view.width / 2, point[1] + view.height / 2)
+        }
+        return center
+    }
+
     @Test fun floatingControls() = withAssistant {
-            val from = find(By.desc("Відкрити Світло")).visibleCenter
+            device.waitForIdle()
+            val from = buttonCenter()
             val targetX = if (from.x > device.displayWidth / 2) device.displayWidth / 4 else device.displayWidth * 3 / 4
             assertTrue(device.swipe(from.x, from.y, targetX, device.displayHeight / 3, 55))
             device.waitForIdle()
-            val moved = find(By.desc("Відкрити Світло"))
-            assertTrue(kotlin.math.abs(moved.visibleCenter.x - from.x) > 80)
-            moved.click()
+            val moved = buttonCenter()
+            assertTrue("Initial $from / final $moved / target X $targetX", kotlin.math.abs(moved.x - from.x) > 80)
+            assertTrue(device.click(moved.x, moved.y))
             find(By.text("Ввести запитання")).click()
             find(By.clazz("android.widget.EditText")).text = "Тест"
-            device.pressBack()
             find(By.desc("Згорнути")).click()
-            find(By.desc("Відкрити Світло")).click()
+            device.waitForIdle()
+            val restored = buttonCenter()
+            assertTrue(device.click(restored.x, restored.y))
             find(By.text("Тест"))
             find(By.text("Очистити й повернутися")).click()
             find(By.desc("Закрити помічника")).click()
