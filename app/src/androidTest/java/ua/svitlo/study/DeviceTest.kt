@@ -21,7 +21,7 @@ class DeviceTest {
     private val device = UiDevice.getInstance(instrumentation)
     private fun find(selector: BySelector, timeout: Long = 8000L): UiObject2 {
         return device.wait(Until.findObject(selector), timeout)
-            ?: error("Missing $selector. Visible: " + device.findObjects(By.textContains("")).map { it.text }.take(12))
+            ?: error("Missing $selector. Visible: " + device.findObjects(By.depth(0, 18)).mapNotNull { it.text ?: it.contentDescription }.take(32))
     }
     private fun launch() {
         ctx.startActivity(Intent(ctx, MainActivity::class.java)
@@ -69,15 +69,30 @@ class DeviceTest {
     @Test fun russian() = assertOcr(Language.RU, "Задача")
     @Test fun english() = assertOcr(Language.EN, "Question")
 
-    @Test fun floatingControlsAndCapture() {
+    private fun withAssistant(test: () -> Unit) {
         device.executeShellCommand("appops set " + ctx.packageName + " SYSTEM_ALERT_WINDOW allow")
         try {
             assertTrue(Settings.canDrawOverlays(ctx))
             launch()
             find(By.text("Показати плаваючу кнопку")).click()
-            val bubble = find(By.desc("Відкрити Світло"))
-            bubble.drag(android.graphics.Point(95, 380), 550)
-            find(By.desc("Відкрити Світло")).click()
+            find(By.desc("Відкрити Світло"))
+            test()
+        } finally {
+            ctx.stopService(Intent(ctx, StudyService::class.java))
+            instrumentation.waitForIdleSync()
+            device.executeShellCommand("appops set " + ctx.packageName + " SYSTEM_ALERT_WINDOW default")
+            device.pressHome()
+        }
+    }
+
+    @Test fun floatingControls() = withAssistant {
+            val from = find(By.desc("Відкрити Світло")).visibleCenter
+            val targetX = if (from.x > device.displayWidth / 2) device.displayWidth / 4 else device.displayWidth * 3 / 4
+            assertTrue(device.swipe(from.x, from.y, targetX, device.displayHeight / 3, 55))
+            device.waitForIdle()
+            val moved = find(By.desc("Відкрити Світло"))
+            assertTrue(kotlin.math.abs(moved.visibleCenter.x - from.x) > 80)
+            moved.click()
             find(By.text("Ввести запитання")).click()
             find(By.clazz("android.widget.EditText")).text = "Тест"
             device.pressBack()
@@ -85,15 +100,19 @@ class DeviceTest {
             find(By.desc("Відкрити Світло")).click()
             find(By.text("Тест"))
             find(By.text("Очистити й повернутися")).click()
+            find(By.desc("Закрити помічника")).click()
+            assertTrue(device.wait(Until.gone(By.desc("Закрити помічника")), 5000))
+    }
+
+    @Test fun captureWithConsent() = withAssistant {
+            find(By.desc("Відкрити Світло")).click()
             find(By.text("Зробити знімок")).click()
-            find(By.res("android", "button1")).click()
+            val allow = device.wait(Until.findObject(By.res("android", "button1")), 4000)
+                ?: find(By.text(java.util.regex.Pattern.compile("(?i)start now")))
+            allow.click()
             find(By.textStartsWith("Розпізнати"), 12000)
             find(By.text("Скасувати")).click()
             find(By.desc("Закрити помічника")).click()
             assertTrue(device.wait(Until.gone(By.desc("Закрити помічника")), 5000))
-        } finally {
-            ctx.stopService(Intent(ctx, StudyService::class.java))
-            device.executeShellCommand("appops set " + ctx.packageName + " SYSTEM_ALERT_WINDOW default")
-        }
     }
 }

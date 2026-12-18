@@ -11,15 +11,17 @@ import android.view.*
 import android.view.WindowManager.LayoutParams as Win
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
+import java.lang.ref.WeakReference
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 import kotlin.math.*
 
 class StudyService : Service() {
     companion object {
-        var current: StudyService? = null
-            private set
+        private var reference = WeakReference<StudyService>(null)
+        val current: StudyService? get() = reference.get()
     }
+    private val captureService by lazy { Intent(this, SnapshotService::class.java) }
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -64,7 +66,7 @@ class StudyService : Service() {
             val notification = studyNotification(false)
             if (Build.VERSION.SDK_INT >= 34) startForeground(301, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else startForeground(301, notification)
-            current = this
+            reference = WeakReference(this)
             val (w, h) = screenSize()
             bubbleX = prefs.getInt("x", w - dp(76))
             bubbleY = prefs.getInt("y", h / 3)
@@ -388,7 +390,7 @@ class StudyService : Service() {
         generation++
         detach()
         request = null
-        stopService(Intent(this, SnapshotService::class.java))
+        stopService(captureService)
         connection?.cancel()
         connection = null
         fullFrame?.recycle()
@@ -406,7 +408,7 @@ class StudyService : Service() {
     }
 
     override fun onDestroy() {
-        if (current === this) current = null
+        if (current === this) reference.clear()
         if (listening) unregisterReceiver(screenOff)
         clearSession()
         main.removeCallbacksAndMessages(null)

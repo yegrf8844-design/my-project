@@ -51,6 +51,7 @@ object Recognition {
 /** Image coordinates are normalized, so rotations and letterboxing never stretch a crop. */
 class CropView(context: Context, private val frame: Bitmap) : View(context) {
     private val target = RectF()
+    private val box = RectF()
     private val selected = RectF(0f, 0f, 1f, 1f)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private var startX = 0f
@@ -66,7 +67,7 @@ class CropView(context: Context, private val frame: Bitmap) : View(context) {
     override fun onDraw(c: Canvas) {
         if (frame.isRecycled) return
         c.drawBitmap(frame, null, target, null)
-        val box = RectF(target.left + selected.left * target.width(), target.top + selected.top * target.height(),
+        box.set(target.left + selected.left * target.width(), target.top + selected.top * target.height(),
             target.left + selected.right * target.width(), target.top + selected.bottom * target.height())
         val save = c.save()
         c.clipOutRect(box)

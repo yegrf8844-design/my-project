@@ -3,4 +3,7 @@
     <foreground>
         <inset android:drawable="@drawable/spark" android:inset="19%"/>
     </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/spark" android:inset="19%"/>
+    </monochrome>
 </adaptive-icon>

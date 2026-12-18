@@ -14,5 +14,6 @@
         <item name="android:windowAnimationStyle">@null</item>
     </style>
     <string name="app_name">Світло</string>
+    <string name="relay">Мій HTTPS-сервер</string>
     <color name="night">#101926</color>
 </resources>

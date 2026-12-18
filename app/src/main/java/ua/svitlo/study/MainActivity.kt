@@ -12,6 +12,7 @@ import android.widget.*
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val assistantIntent by lazy { Intent(this, StudyService::class.java) }
     private val vault by lazy { Vault(this) }
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var area: LinearLayout
@@ -99,7 +100,7 @@ class MainActivity : Activity() {
             put(action(caption, !active) {
                 when {
                     active -> {
-                        stopService(Intent(this@MainActivity, StudyService::class.java))
+                        stopService(assistantIntent)
                         area.postDelayed({ if (screen == "home") home() }, 250)
                     }
                     !allowed -> {
@@ -134,7 +135,7 @@ class MainActivity : Activity() {
         }
         if (!Settings.canDrawOverlays(this)) return
         runCatching {
-            startForegroundService(Intent(this, StudyService::class.java))
+            startForegroundService(assistantIntent)
             moveTaskToBack(true)
         }.onFailure { toast("Не вдалося показати кнопку. Перевір дозволи.") }
     }
@@ -149,7 +150,7 @@ class MainActivity : Activity() {
         area.put(label(if (vault.configured) "●  Доступ збережено" else "Доступ не налаштовано", 16, Ink.mint), 20)
         area.put(label("Рекомендовано використовувати власний сервер. На телефоні зберігатиметься лише токен доступу. Для особистого ключа доступний прямий режим.", 15, Ink.quiet), 12)
         val relay = area.put(Switch(this).apply {
-            text = "Мій HTTPS-сервер"
+            setText(R.string.relay)
             textSize = 16f
             setTextColor(Ink.white)
             isChecked = true

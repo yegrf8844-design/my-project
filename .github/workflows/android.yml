@@ -38,7 +38,8 @@ jobs:
             exit 1
           }
           grep -h '<testsuite ' app/build/test-results/testDebugUnitTest/*.xml
-          cat app/build/reports/lint-results-debug.txt | tail -1
+          grep 'Warning:' app/build/reports/lint-results-debug.txt || true
+          tail -1 app/build/reports/lint-results-debug.txt
           mkdir -p dist
           tools="$ANDROID_HOME/build-tools/35.0.0"
           export SIGN_PASS="$(openssl rand -hex 32)"
@@ -95,6 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          ./gradlew --console=plain -Pemulator assembleDebug assembleDebugAndroidTest > "$RUNNER_TEMP/testbuild.log" 2>&1 &
+          builder=$!
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd study -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
@@ -106,6 +109,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          wait "$builder" || { tail -70 "$RUNNER_TEMP/testbuild.log"; exit 1; }
           timeout 360 ./gradlew --console=plain -Pemulator connectedDebugAndroidTest || {
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
             adb logcat -d -s TestRunner AndroidRuntime | tail -90
