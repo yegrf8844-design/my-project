@@ -53,3 +53,36 @@ jobs:
             dist/SHA256.txt
           if-no-files-found: error
           retention-days: 90
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Run instrumentation tests on a clean Android 11 emulator
+        run: |
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          sdkmanager "system-images;android-30;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd --name study --package "system-images;android-30;google_apis;x86_64" --device pixel_4 --force
+          "$ANDROID_HOME/emulator/emulator" -avd study -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          ./gradlew --no-daemon --console=plain -Pemulator connectedDebugAndroidTest || {
+            adb logcat -d -b crash | tail -100
+            find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5500 {} \;
+            exit 1
+          }
+          find app/build/outputs/androidTest-results -name '*.xml' -exec grep '<testcase' {} \;
