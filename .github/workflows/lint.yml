@@ -1,0 +1,26 @@
+name: Android lint details
+on:
+  workflow_dispatch:
+  push:
+    branches: [svitlo]
+    paths: ['.github/workflows/lint.yml']
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - run: ./gradlew --console=plain lintDebug
+      - if: always()
+        run: cat app/build/reports/lint-results-debug.txt
