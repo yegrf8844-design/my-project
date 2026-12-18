@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
-import android.graphics.Insets
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
@@ -30,7 +29,7 @@ class MainActivity : Activity() {
         val scroller = ScrollView(this).apply {
             setBackgroundColor(Ink.bg)
             isFillViewport = true
-            addView(area, ScrollView.LayoutParams(-1, -2))
+            addView(area, FrameLayout.LayoutParams(-1, -2))
             if (Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { v, insets ->
                 val edges = insets.getInsets(WindowInsets.Type.systemBars() or
                     WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())

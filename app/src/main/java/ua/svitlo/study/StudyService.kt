@@ -200,7 +200,7 @@ class StudyService : Service() {
                     else minOf(limit, MeasureSpec.getSize(height))
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.AT_MOST))
             }
-        }.apply { addView(content, ScrollView.LayoutParams(-1, -2)) }
+        }.apply { addView(content, FrameLayout.LayoutParams(-1, -2)) }
         layout.put(scroll, 8)
         val result = answer
         if (warning.isNotBlank()) content.put(label(warning, 14, Ink.bad), 4)
