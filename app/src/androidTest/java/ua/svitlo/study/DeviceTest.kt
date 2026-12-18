@@ -21,7 +21,7 @@ class DeviceTest {
     private val device = UiDevice.getInstance(instrumentation)
     private fun find(selector: BySelector, timeout: Long = 8000L): UiObject2 {
         return device.wait(Until.findObject(selector), timeout)
-            ?: error("Missing $selector. Visible: " + device.findObjects(By.depth(0, 18)).mapNotNull { it.text ?: it.contentDescription }.take(32))
+            ?: error("Missing $selector. Visible: " + device.findObjects(By.textContains("")).mapNotNull { it.text ?: it.contentDescription }.take(32))
     }
     private fun launch() {
         ctx.startActivity(Intent(ctx, MainActivity::class.java)
