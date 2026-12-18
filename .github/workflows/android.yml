@@ -71,8 +71,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo setfacl -m "u:$USER:rw" /dev/kvm || { sudo chown "$USER" /dev/kvm; sudo chmod u+rw /dev/kvm; }
-          sdkmanager "system-images;android-30;google_apis;x86_64" > /dev/null
-          echo no | avdmanager create avd --name study --package "system-images;android-30;google_apis;x86_64" --device pixel_4 --force
+          sdkbin="$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)")"
+          export PATH="$sdkbin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager "emulator" "system-images;android-30;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd --name study --package "system-images;android-30;google_apis;x86_64" --device pixel --force
           "$ANDROID_HOME/emulator/emulator" -avd study -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb emu kill || true' EXIT
           timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
