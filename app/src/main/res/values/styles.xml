@@ -1,0 +1,18 @@
+<resources>
+    <style name="Theme.Svitlo" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0C111B</item>
+        <item name="android:statusBarColor">#0C111B</item>
+        <item name="android:navigationBarColor">#0C111B</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#8CF0D0</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="Theme.Consent" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <string name="app_name">Світло</string>
+    <color name="night">#101926</color>
+</resources>
