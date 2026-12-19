@@ -57,7 +57,9 @@ class StudyTest {
         val format = direct.getJSONObject("text").getJSONObject("format")
         assertTrue(format.getBoolean("strict"))
         val schema = format.getJSONObject("schema")
-        assertEquals(setOf("answer"), schema.getJSONObject("properties").keySet())
+        val properties = schema.getJSONObject("properties")
+        assertEquals(1, properties.length())
+        assertTrue(properties.has("answer"))
         assertEquals(1, schema.getJSONArray("required").length())
         assertThrows(IllegalArgumentException::class.java) { Protocol.request(" ", false) }
         assertThrows(IllegalArgumentException::class.java) { Protocol.request("x".repeat(4001), true) }
