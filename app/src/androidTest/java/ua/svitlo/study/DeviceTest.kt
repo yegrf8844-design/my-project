@@ -44,14 +44,49 @@ class DeviceTest {
 
     @Test fun vaultRoundTrip() {
         val vault = Vault(ctx)
-        val access = Access("https://example.org/ask", "x".repeat(36))
+        val access = Access("x".repeat(36))
         try {
             vault.save(access)
             val stored = ctx.getSharedPreferences("vault", Context.MODE_PRIVATE).getString("record", "")!!
             assertFalse(stored.contains(access.secret))
-            assertEquals(access, vault.read())
+            assertEquals(access.secret, vault.read().secret)
         } finally { vault.clear() }
         assertFalse(vault.configured)
+    }
+
+    @Test fun puterBrowserCallbackStoresOnlyAppAccess() {
+        val fake = "t".repeat(48)
+        var saved: Access? = null
+        LoginPage("login test") { saved = it }.use { listener ->
+            val done = java.util.concurrent.FutureTask<Boolean> { listener.receive() }
+            Thread(done).start()
+            val url = java.net.URI(listener.url)
+            fun send(request: String): String = java.net.Socket(url.host, url.port).use { socket ->
+                socket.soTimeout = 5000
+                socket.getOutputStream().apply { write(request.toByteArray()); flush() }
+                socket.getInputStream().bufferedReader().use { it.readText() }
+            }
+            val header = "Host: " + url.authority + "\r\n"
+            val page = send("GET " + url.path + " HTTP/1.1\r\n" + header + "\r\n")
+            assertTrue(page.endsWith("login test"))
+            val data = org.json.JSONObject().put("token", fake).toString()
+            val request = "POST " + url.path + "/connect HTTP/1.1\r\n" + header +
+                "Origin: http://" + url.authority + "\r\nContent-Type: application/json\r\n" +
+                "Content-Length: " + data.toByteArray().size + "\r\n\r\n" + data
+            assertTrue(send(request).startsWith("HTTP/1.1 200"))
+            assertTrue(done.get(4, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(fake, saved?.secret)
+        }
+    }
+
+    @Test fun mathWorksBeforeSigningIn() = withAssistant {
+        device.waitForIdle()
+        holdStar()
+        find(By.text("Ввести запитання")).click()
+        find(By.clazz("android.widget.EditText")).text = "12 * 13"
+        find(By.text("Отримати відповідь")).click()
+        find(By.text("156"))
+        find(By.desc("Закрити помічника")).click()
     }
 
     private fun assertOcr(lang: Language, word: String) {
@@ -146,7 +181,7 @@ class DeviceTest {
         preferences.edit().putInt("lang", Language.EN.ordinal).commit()
         val calls = java.util.concurrent.atomic.AtomicInteger()
         try {
-            vault.save(Access("https://example.org/ask", "x".repeat(36)))
+            vault.save(Access("x".repeat(36)))
             withAssistant {
                 val fake = object : StudyApi() {
                     override fun ask(credentials: Access, question: String): String {

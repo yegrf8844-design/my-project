@@ -18,7 +18,7 @@ class MainActivity : Activity() {
     private lateinit var area: LinearLayout
     private var screen = "home"
     private var quiz: Quiz? = null
-    private var saving = false
+    private var checking = false
     private var waitingForOverlay = false
 
     override fun onCreate(state: Bundle?) {
@@ -69,6 +69,7 @@ class MainActivity : Activity() {
             home()
             if (waitingForOverlay && Settings.canDrawOverlays(this)) startAssistant()
         }
+        if (screen == "settings") settings()
         waitingForOverlay = false
     }
 
@@ -87,11 +88,12 @@ class MainActivity : Activity() {
         page("home")
         val active = StudyService.current != null
         val allowed = Settings.canDrawOverlays(this)
-        area.put(label("Що вивчимо\nсьогодні?", 33, Ink.white, true), 26)
+        area.put(label("Що вивчимо сьогодні?", 26, Ink.white, true), 16)
+        area.put(action(if (vault.configured) "Puter  ·  Перевірити квоту" else "Підключити Puter", !vault.configured) { settings() }, 14)
         area.put(card().apply {
             put(label(if (active) "●  ПОМІЧНИК УВІМКНЕНО" else "ПОМІЧНИК НА ЕКРАНІ", 12, Ink.mint, true))
             put(label("Запитання з екрана", 22, Ink.white, true), 10)
-            put(label("Дотик до зірки одразу надсилає розпізнаний текст екрана до ШІ. Знімок залишається на телефоні. Затисни зірку для меню.", 15, Ink.quiet), 6)
+            put(label("Дотик надсилає текст до Puter та OpenAI. Знімок залишається на телефоні. Утримуй зірку для меню.", 15, Ink.quiet), 6)
             val caption = when {
                 active -> "Вимкнути помічника"
                 !allowed -> "Дозволити показ поверх вікон"
@@ -118,11 +120,10 @@ class MainActivity : Activity() {
         area.put(card().apply {
             put(label("ТРЕНУВАННЯ  •  ОФЛАЙН", 12, Ink.lilac, true))
             put(label("Мінітести", 22, Ink.white, true), 8)
-            put(label("3 теми по 5 запитань. Розбери пояснення й повтори складні завдання.", 15, Ink.quiet), 6)
+            put(label("15 запитань із повторенням помилок.", 15, Ink.quiet), 6)
             put(action("Обрати тему") { topics() }, 14)
         }, 14)
-        area.put(action(if (vault.configured) "Доступ збережено  ·  Налаштування" else "Налаштувати OpenAI") { settings() }, 18)
-        area.put(label("Для розпізнавання й тестів ключ не потрібен. Відповіді ШІ варто перевіряти.", 14, Ink.quiet), 12)
+        area.put(label("Прості приклади обчислюються на телефоні. ШІ може помилятися.", 14, Ink.quiet), 12)
     }
 
     private fun startAssistant() {
@@ -146,55 +147,50 @@ class MainActivity : Activity() {
     }
 
     private fun settings() {
-        page("settings", "З’єднання з ШІ")
-        area.put(label(if (vault.configured) "●  Доступ збережено" else "Доступ не налаштовано", 16, Ink.mint), 20)
-        area.put(label("Рекомендовано використовувати власний сервер. На телефоні зберігатиметься лише токен доступу. Для особистого ключа доступний прямий режим.", 15, Ink.quiet), 12)
-        val relay = area.put(Switch(this).apply {
-            setText(R.string.relay)
-            textSize = 16f
-            setTextColor(Ink.white)
-            isChecked = true
-            minimumHeight = dp(52)
-        }, 14)
-        val url = area.put(field("https://мій-сервер/ask"), 10)
-        val key = area.put(field("Токен сервера", secret = true), 12)
-        val hint = area.put(label("Надсилай текст лише на власний сервер. Ключ OpenAI має бути на ньому.", 14, Ink.quiet), 10)
-        relay.setOnCheckedChangeListener { _, checked ->
-            key.text.clear()
-            url.visibility = if (checked) View.VISIBLE else View.GONE
-            key.hint = if (checked) "Токен сервера" else "Особистий ключ sk-…"
-            hint.text = if (checked) "Уводь лише токен свого сервера."
-                else "Ключ шифрується через Android Keystore. На скомпрометованому пристрої його можуть викрасти. Не вводь спільний ключ."
+        page("settings", "Puter")
+        val linked = vault.configured
+        val info = area.put(card().apply {
+            put(label(if (linked) "●  Доступ збережено" else "Без ключа OpenAI", 20, Ink.mint, true))
+            put(label("Користуйся безкоштовним акаунтом Puter без придбаних кредитів і поповнень. Не додавай картку.", 16), 10)
+            put(label("Перед онлайн-запитом перевіряється місячна квота. Якщо її бракує, Світло зупиниться. Прості приклади й тести працюють без входу.", 15, Ink.quiet), 10)
+        }, 20)
+        val status = info.put(label("", 15, Ink.lilac), 8)
+        if (linked) {
+            area.put(action("Перевірити залишок", true) {
+                if (checking) return@action
+                checking = true
+                status.text = "Перевіряю квоту…"
+                io.execute {
+                    val message = try {
+                        val result = StudyApi().balance(vault.read())
+                        "Залишок місячної квоти  ·  $result %"
+                    } catch (e: StudyError) { e.detail }
+                      catch (_: Exception) { "Не вдалося перевірити квоту. Перевір з’єднання та вхід." }
+                    runOnUiThread {
+                        checking = false
+                        if (!isDestroyed) status.text = message
+                    }
+                }
+            }, 16)
         }
-        area.put(label("Кожен дотик до зірки автоматично надсилає розпізнаний текст до OpenAI. Не натискай на приватних екранах. Запити можуть бути платними.", 14, Ink.lilac), 14)
-        area.put(action("Зберегти доступ", true) {
-            val access = Access(if (relay.isChecked) url.text.toString().trim() else "", key.text.toString().trim())
-            try { access.validate() } catch (e: IllegalArgumentException) {
-                toast(e.message ?: "Перевір дані")
-                return@action
+        area.put(action(if (linked) "Увійти повторно" else "Увійти у браузері", !linked) {
+            stopService(assistantIntent)
+            startActivity(Intent(this, PuterLogin::class.java))
+        }, 12)
+        if (linked) area.put(action("Від’єднати Puter") {
+            stopService(assistantIntent)
+            io.execute {
+                val cleared = runCatching { vault.clear() }.isSuccess
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        toast(if (cleared) "Сеанс видалено з телефона" else "Не вдалося видалити сеанс")
+                        if (screen == "settings") settings()
+                    }
+                }
             }
-            key.text.clear()
-            changeKey { vault.save(access) }
-        }, 18)
-        if (vault.configured) area.put(action("Видалити доступ") {
-            AlertDialog.Builder(this@MainActivity).setMessage("Видалити збережені дані доступу з телефона?")
-                .setPositiveButton("Видалити") { _, _ -> changeKey { vault.clear() } }
-                .setNegativeButton("Скасувати", null).show()
-        }, 10)
-    }
-
-    private fun changeKey(block: () -> Unit) {
-        if (saving) return
-        saving = true
-        io.execute {
-            val ok = runCatching(block).isSuccess
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                saving = false
-                toast(if (ok) "Налаштування оновлено" else "Сховище ключів недоступне. Спробуй ще раз.")
-                if (ok && screen == "settings") home()
-            }
-        }
+        }, 12)
+        area.put(label("Дотик до зірки передає розпізнаний текст Puter та OpenAI. Не знімай приватні дані. Для ручної перевірки затисни зірку й обери ділянку.", 14, Ink.quiet), 16)
+        area.put(action("На головну") { home() }, 16)
     }
 
     private fun topics() {

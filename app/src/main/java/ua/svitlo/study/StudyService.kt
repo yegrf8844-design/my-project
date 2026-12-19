@@ -267,9 +267,9 @@ class StudyService : Service() {
                 editor = content.put(field("Уведи запитання…", multiline = true).apply {
                     setText(draft)
                 }, 8)
-                content.put(label("Прибери приватні дані. До OpenAI надійде лише текст із поля. Запит може бути платним.", 13, Ink.quiet), 10)
-                if (vault.configured) content.put(action("Отримати відповідь", true) { ask(editor?.text?.toString().orEmpty()) }, 12)
-                else content.put(action("Налаштувати OpenAI", true) { openSettings() }, 12)
+                content.put(label("Прибери приватні дані. Текст запитання отримають Puter та OpenAI.", 13, Ink.quiet), 10)
+                content.put(action("Отримати відповідь", true) { ask(editor?.text?.toString().orEmpty()) }, 12)
+                if (!vault.configured || warning.isNotEmpty()) content.put(action("Налаштувати Puter") { openSettings() }, 10)
                 content.put(action("Очистити й повернутися") { clearSession(); draw() }, 8)
             }
             else -> {
@@ -284,7 +284,7 @@ class StudyService : Service() {
                         draw()
                     }, 8)
                 }
-                content.put(label("Дотик до зірки відразу надсилає розпізнаний текст до ШІ. Затисни зірку для меню.", 13, Ink.quiet), 10)
+                content.put(label("Текст отримують Puter і OpenAI. Приклади з числами обчислюються на телефоні.", 13, Ink.quiet), 10)
             }
         }
         show(layout, min(dp(364), w - dp(16)), Win.WRAP_CONTENT,
@@ -403,7 +403,6 @@ class StudyService : Service() {
                     result == null -> "Помилка розпізнавання. Введи текст вручну."
                     result.isBlank() -> "Текст не знайдено. Спробуй іншу мову або введи текст."
                     result.length > Protocol.LIMIT -> "Текст обрізано до 4000 символів."
-                    quick && !vault.configured -> "Для відповіді підключи OpenAI."
                     else -> ""
                 }
                 if (quick && warning.isEmpty()) ask(draft) else draw()
@@ -423,10 +422,12 @@ class StudyService : Service() {
         worker.execute {
             var failure = ""
             val reply = try {
-                val access = runCatching { vault.read() }.getOrElse {
-                    throw StudyError("Збережи дані доступу ще раз у налаштуваннях.")
+                val cleaned = Homework.clean(question)
+                if (cleaned.isBlank()) throw StudyError("Не видно завдання. Виділи лише запитання.")
+                Homework.instant(cleaned) ?: run {
+                    val access = runCatching { vault.read() }.getOrElse { throw StudyError(Protocol.LOGIN) }
+                    api.ask(access, cleaned)
                 }
-                api.ask(access, question)
             } catch (e: Exception) {
                 failure = when (e) {
                     is StudyError -> e.detail

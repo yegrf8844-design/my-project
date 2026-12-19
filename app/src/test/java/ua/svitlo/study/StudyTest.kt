@@ -36,49 +36,65 @@ class StudyTest {
         assertEquals(missed, again.current)
     }
 
-    @Test fun personalKeyCannotBeSentToProxy() {
-        val token = "a".repeat(32)
-        Access("", "sk-" + token).validate()
-        Access("https://example.org/ask", token).validate()
-        assertThrows(IllegalArgumentException::class.java) { Access("https://example.org/ask", "sk-" + token).validate() }
-        for (url in listOf("http://example.org/ask", "https://u@host.org/ask",
-            "https://host.org/ask?data=x", "https://host.org/other", "https://host.org:8080/ask")) {
-            assertThrows(IllegalArgumentException::class.java) { Access(url, token).validate() }
-        }
+    @Test fun mathUsesOrderAndNeverExecutesText() {
+        assertEquals("42", Homework.instant("6 × 7 = ?"))
+        assertEquals("14", Homework.instant("Обчисли: 2 + 3 * 4"))
+        assertEquals("36", Homework.instant("15% від 240"))
+        assertEquals("8", Homework.instant("(9 - 5)² / 2"))
+        assertEquals("1,75", Homework.instant("1,5 + 0,25"))
+        assertEquals("-9", Homework.instant("-3²"))
+        assertEquals("20", Homework.instant(Homework.clean("10:23\n4 × 5")))
+        assertNull(Homework.instant("3/0"))
+        assertNull(Homework.instant("2+3;4"))
+        assertNull(Homework.instant("два + 2"))
+        assertNull(Homework.instant("2^500"))
     }
 
-    @Test fun sendsOnlyQuestionToRelay() {
-        val json = Protocol.request("2 + 2", false)
-        assertEquals(1, json.length())
-        assertEquals("2 + 2", json.getString("question"))
-        val direct = Protocol.request("Як?", true)
-        assertFalse(direct.getBoolean("store"))
-        assertEquals("Як?", direct.getString("input"))
-        val format = direct.getJSONObject("text").getJSONObject("format")
-        assertTrue(format.getBoolean("strict"))
-        val schema = format.getJSONObject("schema")
-        val properties = schema.getJSONObject("properties")
-        assertEquals(1, properties.length())
-        assertTrue(properties.has("answer"))
-        assertEquals(1, schema.getJSONArray("required").length())
-        assertThrows(IllegalArgumentException::class.java) { Protocol.request(" ", false) }
-        assertThrows(IllegalArgumentException::class.java) { Protocol.request("x".repeat(4001), true) }
+    @Test fun protectsPuterTokenAndSendsOnlyText() {
+        assertThrows(IllegalArgumentException::class.java) { Access("sk-" + "a".repeat(36)).validate() }
+        val access = Access("q".repeat(50))
+        assertFalse(access.toString().contains(access.secret))
+        val body = Protocol.request("Яке місто?", access)
+        assertEquals("puter-chat-completion", body.getString("interface"))
+        assertEquals("ai-chat", body.getString("driver"))
+        val args = body.getJSONObject("args")
+        assertEquals(Protocol.MODEL, args.getString("model"))
+        assertFalse(args.has("tools"))
+        assertFalse(args.has("images"))
+        assertEquals("Яке місто?", args.getJSONArray("messages").getJSONObject(1).getString("content"))
+        assertThrows(IllegalArgumentException::class.java) { Protocol.request("", access) }
     }
 
-    @Test fun parsesResponsesApiAndRelay() {
-        val response = JSONObject("""{"output":[{"type":"reasoning"},{"content":[{"type":"output_text"}]}]}""")
-        val payload = JSONObject().put("answer", "4").put("why", "Дві пари.")
-        response.getJSONArray("output").getJSONObject(1).getJSONArray("content")
-            .getJSONObject(0).put("text", payload.toString())
-        val expected = "4"
-        assertEquals(expected, Protocol.parse(response, true))
-        assertEquals(expected, Protocol.parse(payload, false))
-        assertEquals(expected, Protocol.parse(JSONObject().put("answer", "4"), false))
+    @Test fun insufficientAndUnknownCreditFailClosed() {
+        val usage = JSONObject("""{"allowanceInfo":{"monthUsageAllowance":1000000,"remaining":500000}}""")
+        assertEquals(500000L, Protocol.available(usage, 200000))
+        assertThrows(StudyError::class.java) { Protocol.available(usage, 500001) }
+        assertThrows(StudyError::class.java) { Protocol.available(JSONObject(), 30) }
+        usage.getJSONObject("allowanceInfo").put("remaining", 1000010)
+        assertThrows(StudyError::class.java) { Protocol.available(usage, 10) }
+        usage.getJSONObject("allowanceInfo").put("remaining", 0)
+        assertThrows(StudyError::class.java) { Protocol.available(usage, 1) }
+        assertEquals(Protocol.QUOTA, Protocol.failure(402))
     }
 
-    @Test fun incompleteOrRefusedIsNotAnAnswer() {
-        assertThrows(StudyError::class.java) { Protocol.parse(JSONObject("""{"output":[]}"""), true) }
-        assertThrows(StudyError::class.java) { Protocol.parse(JSONObject("""{"status":"incomplete"}"""), true) }
-        assertThrows(StudyError::class.java) { Protocol.parse(JSONObject("""{"output":[{"content":[{"type":"refusal"}]}]}"""), true) }
+    @Test fun reservesForInputAndMaximumOutputOrStopsOnPriceChange() {
+        val model = JSONObject("""{"costs_currency":"usd-cents","input_cost_key":"prompt_tokens","output_cost_key":"completion_tokens","costs":{"tokens":1000000,"prompt_tokens":75,"completion_tokens":450}}""")
+            .put("puterId", Protocol.MODEL)
+        val catalog = JSONObject().put("models", org.json.JSONArray().put(model))
+        val minimum = Protocol.reserve(catalog, "A")
+        assertTrue(minimum > 640L * 450L)
+        assertTrue(Protocol.reserve(catalog, "У".repeat(100)) > minimum)
+        model.getJSONObject("costs").put("prompt_tokens", 76)
+        assertThrows(StudyError::class.java) { Protocol.reserve(catalog, "abc") }
+        assertThrows(StudyError::class.java) { Protocol.reserve(JSONObject(), "abc") }
+    }
+
+    @Test fun replyIsOnlyTheAnswer() {
+        val normal = JSONObject("""{"success":true,"result":{"message":{"content":"Відповідь: **В. Париж**\nНаступний рядок"}}}""")
+        assertEquals("В. Париж", Protocol.parse(normal))
+        val parts = JSONObject("""{"result":{"message":{"content":[{"type":"text","text":"Київ"}]}}}""")
+        assertEquals("Київ", Protocol.parse(parts))
+        assertThrows(StudyError::class.java) { Protocol.parse(JSONObject("""{"success":false,"error":{"code":"insufficient_funds"}}""")) }
+        assertThrows(StudyError::class.java) { Protocol.parse(JSONObject()) }
     }
 }

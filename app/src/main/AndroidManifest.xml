@@ -17,9 +17,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".PuterLogin" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".ConsentActivity" android:theme="@style/Theme.Consent"
             android:exported="false" android:excludeFromRecents="true"
-            android:taskAffinity="ua.svitlo.study.quick.capture" />
+            android:taskAffinity="ua.svitlo.study.online.capture" />
         <service android:name=".StudyService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-controlled floating study window with a stop action. No continuous capture."/>

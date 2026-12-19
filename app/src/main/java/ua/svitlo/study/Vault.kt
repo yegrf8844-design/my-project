@@ -33,7 +33,7 @@ class Vault(context: Context) {
 
     fun save(access: Access) = synchronized(lock) {
         access.validate()
-        val plain = JSONObject().put("endpoint", access.endpoint).put("secret", access.secret)
+        val plain = JSONObject().put("secret", access.secret)
             .toString().toByteArray()
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -51,7 +51,7 @@ class Vault(context: Context) {
         val bytes = cipher.doFinal(data, 12, data.size - 12)
         try {
             val obj = JSONObject(String(bytes, Charsets.UTF_8))
-            Access(obj.getString("endpoint"), obj.getString("secret")).validate()
+            Access(obj.getString("secret")).validate()
         } finally { bytes.fill(0) }
     }
 

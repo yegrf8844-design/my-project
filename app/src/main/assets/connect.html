@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Світло · Вхід у Puter</title>
+<style>
+body{background:#0c111b;color:#f4f7fe;max-width:440px;margin:10vh auto;padding:0 24px;font:17px/1.5 system-ui}
+small{color:#8cf0d0;letter-spacing:2px} h1{font-size:31px;line-height:1.15}
+p{color:#bccde4}button{width:100%;border:0;border-radius:16px;padding:16px;font:600 17px system-ui;color:#0c111b;background:#8cf0d0}button:disabled{opacity:.6}
+#out{color:#d8cbff}
+</style>
+<small>✦ СВІТЛО 1.2</small>
+<h1>Підключити Puter</h1>
+<p>Використовуй безкоштовний обліковий запис без куплених кредитів і поповнень. Не додавай картку. Якщо сервіс просить оплату, закрий сторінку.</p>
+<p>Для відповіді застосунок передає розпізнаний текст Puter і OpenAI. Зображення залишається на телефоні.</p>
+<button id="login" disabled>Увійти через Puter</button>
+<p id="out" role="status">Підключаюся до Puter…</p>
+<script src="https://js.puter.com/v2/"></script>
+<script>
+const button = document.getElementById('login'), out = document.getElementById('out')
+if (window.puter && puter.auth) {
+  button.disabled = false
+  out.textContent = 'Увійди у вікні Puter і підтвердь доступ. Пароль вводь лише на сайті Puter.'
+} else {
+  out.textContent = 'Не завантажився Puter. Перевір інтернет і онови сторінку.'
+}
+button.onclick = async () => {
+  button.disabled = true
+  try {
+    const session = await puter.auth.signIn({request_auth: true, attempt_temp_user_creation: false})
+    if (!session.success || !session.token) throw Error()
+    out.textContent = 'Зберігаю доступ на телефоні…'
+    const r = await fetch(location.pathname + '/connect', {
+      method: 'POST', redirect: 'error', cache: 'no-store',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token: session.token})
+    })
+    if (!r.ok) throw Error()
+    button.remove()
+    out.textContent = 'Готово. Повернися у «Світло 1.2» через нещодавні застосунки або закрий цю вкладку.'
+  } catch {
+    button.disabled = false
+    out.textContent = 'Вхід не завершено. Дозволь спливне вікно Puter або повернися у «Світло» й почни вхід знову.'
+  }
+}
+</script>
+</html>
