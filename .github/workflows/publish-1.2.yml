@@ -1,0 +1,38 @@
+name: Publish verified Svitlo 1.2
+on:
+  push:
+    branches: [svitlo]
+    paths: ['.github/workflows/publish-1.2.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify that the app is unchanged from the tested commit
+        run: |
+          git diff --exit-code 711e6b4aa850a7a7f8631e756a2f2ac0bdddfab9 HEAD -- app gradle gradlew settings.gradle.kts build.gradle.kts gradle.properties
+      - uses: actions/download-artifact@v4
+        with:
+          name: Svitlo-Android
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: 50484770897
+      - name: Verify signed APK and publish the matching branch release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          echo '9022318ea4374843833ce93bd5b721e464372b463852151c8a76b1fbb4590d00  Svitlo.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Svitlo.apk
+          sha256sum Svitlo.apk > SHA256.txt
+          gh release create svitlo-v1.2 Svitlo.apk SHA256.txt --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --title "Світло 1.2 · Android ARM64" \
+            --notes "Онлайн-відповіді через місячну квоту Puter. Ключ OpenAI не потрібен. Встановлюється поруч із версією 1.1. Для завантаження обери Svitlo.apk. Інструкція в README."
+          gh release view svitlo-v1.2 --repo "$GITHUB_REPOSITORY" --json url,assets
