@@ -1,0 +1,23 @@
+name: Check offline Android engines
+on:
+  push:
+    branches: [svitlo]
+    paths: ['native/**', '.github/actions/prepare-offline/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-offline
+        with:
+          abi: ${{ matrix.abi }}
