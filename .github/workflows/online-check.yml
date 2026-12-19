@@ -11,6 +11,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test local sign-in callback in Chrome without a real account
+        run: node checks/browser-login.mjs
       - name: Verify only public metadata, without a token or inference
         run: |
           curl -fLsS --max-time 40 --retry 2 'https://api.puter.com/puterai/chat/models/details' -o catalog.json
