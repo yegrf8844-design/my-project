@@ -1,0 +1,26 @@
+name: Check Puter public catalog
+on:
+  push:
+    branches: [svitlo]
+    paths: ['.github/workflows/online-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify only public metadata, without a token or inference
+        run: |
+          curl -fLsS --max-time 40 --retry 2 'https://api.puter.com/puterai/chat/models/details' -o catalog.json
+          node <<'JS'
+          const {models} = require('./catalog.json');
+          const matches = models.filter(m => /(^|\/)gpt-(4\.1-mini|5-mini|5\.4-mini|5\.4-nano|5-nano)$/.test(m.id));
+          console.log("Models checked", models.length, "matches",matches.length);
+          for (const {id,puterId,provider,costs_currency,costs,input_cost_key,output_cost_key} of matches.slice(0,12))
+            console.log(JSON.stringify({id,puterId,provider,costs_currency,costs,input_cost_key,output_cost_key}).slice(0,600))
+          if (!matches.length) process.exitCode=1;
+          JS
+          curl -fsSL --max-time 40 --retry 2 https://js.puter.com/v2/ -o puter.js
+          wc -c puter.js
