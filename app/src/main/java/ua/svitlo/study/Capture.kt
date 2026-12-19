@@ -15,6 +15,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 fun Context.screenSize(): Pair<Int, Int> {
@@ -42,7 +43,7 @@ fun Service.studyNotification(capture: Boolean): Notification {
     val stop = PendingIntent.getService(this, 11, Intent(this, StudyService::class.java).setAction("stop"), flags)
     val notification = Notification.Builder(this, channel)
         .setSmallIcon(R.drawable.spark).setContentTitle("Світло")
-        .setContentText(if (capture) "Отримую один знімок…" else "Плаваюча кнопка активна")
+        .setContentText(if (capture) "Сеанс активний · Знімок лише за дотиком" else "Дотик до зірки надсилає розпізнаний текст")
         .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
     if (!capture) {
@@ -52,7 +53,7 @@ fun Service.studyNotification(capture: Boolean): Notification {
     return notification.addAction(Notification.Action.Builder(null, "Вимкнути", stop).build()).build()
 }
 
-/** One interactive consent per frame. No cached tokens or shared virtual displays. */
+/** Consent creates one projection session. A user tap requests exactly one frame. */
 class ConsentActivity : Activity() {
     private var request = -1L
     override fun onCreate(state: Bundle?) {
@@ -63,8 +64,14 @@ class ConsentActivity : Activity() {
             request = state.getLong("id")
             return
         }
-        request = study.beginConsent()
+        request = study.beginRequest(intent.getBooleanExtra("manual", false))
         if (request < 0) { finish(); return }
+        val existing = SnapshotService.current
+        if (existing != null) {
+            existing.shoot(request, 450)
+            finishAndRemoveTask()
+            return
+        }
         try {
             val mgr = getSystemService(MediaProjectionManager::class.java)
             @Suppress("DEPRECATION")
@@ -97,20 +104,29 @@ class ConsentActivity : Activity() {
 }
 
 class SnapshotService : Service() {
+    companion object {
+        private var reference = WeakReference<SnapshotService>(null)
+        val current: SnapshotService? get() = reference.get()
+    }
+
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
     private var projection: MediaProjection? = null
     private val main = Handler(Looper.getMainLooper())
-    private var id = -1L
+    private var frameId: Long? = null
     private var ended = false
+    private var size: Pair<Int, Int>? = null
     private val callback = object : MediaProjection.Callback() {
-        override fun onStop() { finish(null, "Android зупинив захоплення.") }
+        override fun onStop() { end("Сеанс завершено системою.") }
     }
-    override fun onBind(intent: Intent?) = null
 
+    override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (id != -1L) return START_NOT_STICKY
-        id = intent?.getLongExtra("id", -1L) ?: -1L
+        val id = intent?.getLongExtra("id", -1L) ?: -1L
+        if (projection != null || ended) {
+            StudyService.current?.received(id, null, "Попередній сеанс ще завершується.")
+            return START_NOT_STICKY
+        }
         try {
             val n = studyNotification(true)
             if (Build.VERSION.SDK_INT >= 29) startForeground(302, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
@@ -122,36 +138,60 @@ class SnapshotService : Service() {
                 .getMediaProjection(Activity.RESULT_OK, data))
             projection = p
             p.registerCallback(callback, main)
-            // Let the permission dialog and translucent activity leave the screen.
-            main.postDelayed({ takeFrame(p) }, 600)
-            main.postDelayed({ finish(null, "Не отримано кадр. Спробуй інше вікно.") }, 6500)
-        } catch (_: Exception) { finish(null, "Немає дозволу на знімок.") }
+            reference = WeakReference(this)
+            shoot(id, 640)
+        } catch (_: Exception) {
+            StudyService.current?.received(id, null, "Не вдалося розпочати сеанс захоплення.")
+            end()
+        }
         return START_NOT_STICKY
     }
 
-    private fun takeFrame(p: MediaProjection) {
+    // Called only from the main thread, once per explicit tap. No timers sample the screen.
+    fun shoot(id: Long, delayMs: Long = 155) {
+        if (ended || frameId != null || projection == null) {
+            StudyService.current?.received(id, null, "Зачекай і натисни зірку ще раз.")
+            return
+        }
+        frameId = id
+        main.postDelayed({ if (frameId == id) takeFrame(id) }, delayMs)
+        main.postDelayed({
+            if (frameId == id) complete(null, "Не отримано кадр. Перевір відкрите вікно.")
+        }, 6500)
+    }
+
+    private fun takeFrame(id: Long) {
         if (ended) return
+        if (StudyService.current?.awaits(id) != true || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            end("Сеанс завершено.")
+            return
+        }
         try {
-            check(StudyService.current?.awaits(id) == true)
             val (w, h) = screenSize()
             val scale = minOf(1f, 2400f / maxOf(w, h))
             val width = (w * scale).roundToInt()
             val height = (h * scale).roundToInt()
+            val dpi = resources.configuration.densityDpi
             val r = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             reader = r
             r.setOnImageAvailableListener({ source ->
-                if (!ended) {
-                    try {
-                        val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
-                        val bitmap = image.use { toBitmap(it) }
-                        finish(bitmap, null)
-                    } catch (_: Exception) { finish(null, "Не вдалося прочитати кадр.") }
-                }
+                if (frameId != id || reader !== source || ended) return@setOnImageAvailableListener
+                try {
+                    val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+                    val bitmap = image.use { toBitmap(it) }
+                    complete(bitmap, null)
+                } catch (_: Exception) { complete(null, "Не вдалося прочитати кадр.") }
             }, main)
-            display = checkNotNull(p.createVirtualDisplay("SingleStudyFrame", width, height,
-                resources.configuration.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                r.surface, null, main))
-        } catch (_: Exception) { finish(null, "Не вдалося створити знімок.") }
+            val activeDisplay = display
+            if (activeDisplay == null) {
+                display = checkNotNull(checkNotNull(projection).createVirtualDisplay("StudySession",
+                    width, height, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, main))
+            } else {
+                if (size != (width to height)) activeDisplay.resize(width, height, dpi)
+                activeDisplay.surface = r.surface
+            }
+            size = width to height
+        } catch (_: Exception) { end("Не вдалося отримати знімок. Розпочни новий сеанс.") }
     }
 
     private fun toBitmap(image: Image): Bitmap {
@@ -176,34 +216,42 @@ class SnapshotService : Service() {
         return target
     }
 
-    private fun releaseAll() {
+    private fun detachReader() {
         main.removeCallbacksAndMessages(null)
         runCatching { reader?.setOnImageAvailableListener(null, null) }
-        runCatching { display?.release() }
+        runCatching { display?.surface = null }
         runCatching { reader?.close() }
+        reader = null
+    }
+
+    private fun complete(bitmap: Bitmap?, warning: String?) {
+        val id = frameId
+        frameId = null
+        detachReader()
+        val service = StudyService.current
+        if (service == null || id == null || ended) bitmap?.recycle()
+        else service.received(id, bitmap, warning)
+    }
+
+    fun end(message: String? = null) {
+        if (ended) return
+        ended = true
+        if (current === this) reference.clear()
+        val pending = frameId
+        frameId = null
+        detachReader()
+        runCatching { display?.release() }
         runCatching { projection?.unregisterCallback(callback) }
         runCatching { projection?.stop() }
         projection = null
         display = null
-        reader = null
-    }
-
-    private fun finish(bitmap: Bitmap?, warning: String?) {
-        if (ended) { bitmap?.recycle(); return }
-        ended = true
-        releaseAll()
+        if (pending != null) StudyService.current?.received(pending, null, message ?: "Сеанс завершено.")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-        val service = StudyService.current
-        if (service != null) service.received(id, bitmap, warning) else bitmap?.recycle()
     }
 
     override fun onDestroy() {
-        if (!ended) {
-            ended = true
-            releaseAll()
-            StudyService.current?.received(id, null, "Захоплення зупинено.")
-        }
+        end()
         super.onDestroy()
     }
 }

@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         area.put(card().apply {
             put(label(if (active) "●  ПОМІЧНИК УВІМКНЕНО" else "ПОМІЧНИК НА ЕКРАНІ", 12, Ink.mint, true))
             put(label("Запитання з екрана", 22, Ink.white, true), 10)
-            put(label("Натисни зірку, вибери ділянку й перевір розпізнаний текст. Знімок залишиться на телефоні.", 15, Ink.quiet), 6)
+            put(label("Дотик до зірки одразу надсилає розпізнаний текст екрана до ШІ. Знімок залишається на телефоні. Затисни зірку для меню.", 15, Ink.quiet), 6)
             val caption = when {
                 active -> "Вимкнути помічника"
                 !allowed -> "Дозволити показ поверх вікон"
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
             hint.text = if (checked) "Уводь лише токен свого сервера."
                 else "Ключ шифрується через Android Keystore. На скомпрометованому пристрої його можуть викрасти. Не вводь спільний ключ."
         }
-        area.put(label("Після підтвердження текст отримує OpenAI. Запити API можуть бути платними.", 14, Ink.lilac), 14)
+        area.put(label("Кожен дотик до зірки автоматично надсилає розпізнаний текст до OpenAI. Не натискай на приватних екранах. Запити можуть бути платними.", 14, Ink.lilac), 14)
         area.put(action("Зберегти доступ", true) {
             val access = Access(if (relay.isChecked) url.text.toString().trim() else "", key.text.toString().trim())
             try { access.validate() } catch (e: IllegalArgumentException) {

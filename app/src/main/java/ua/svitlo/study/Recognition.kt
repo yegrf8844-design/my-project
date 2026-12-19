@@ -17,7 +17,7 @@ enum class Language(val title: String, val code: String) {
 }
 
 object Recognition {
-    fun read(context: Context, bitmap: Bitmap, lang: Language): String {
+    fun read(context: Context, bitmap: Bitmap, lang: Language, fullScreen: Boolean = false): String {
         if (lang == Language.EN) {
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
@@ -41,7 +41,8 @@ object Recognition {
         val engine = TessBaseAPI()
         try {
             check(engine.init(dir.parentFile!!.absolutePath, lang.code))
-            engine.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
+            engine.setPageSegMode(if (fullScreen) TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+                else TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
             engine.setImage(bitmap)
             return engine.getUTF8Text().orEmpty().trim()
         } finally { engine.recycle() }

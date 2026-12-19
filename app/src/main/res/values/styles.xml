@@ -13,7 +13,7 @@
         <item name="android:windowDisablePreview">true</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
-    <string name="app_name">Світло</string>
+    <string name="app_name">Світло 1.1</string>
     <string name="relay">Мій HTTPS-сервер</string>
     <color name="night">#101926</color>
 </resources>

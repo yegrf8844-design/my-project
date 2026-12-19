@@ -37,11 +37,11 @@ android {
     namespace = "ua.svitlo.study"
     compileSdk = 35
     defaultConfig {
-        applicationId = "ua.svitlo.study"
+        applicationId = "ua.svitlo.study.quick"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         ndk {
             abiFilters += if (project.hasProperty("emulator")) "x86_64" else "arm64-v8a"
         }

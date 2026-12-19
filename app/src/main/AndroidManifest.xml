@@ -19,7 +19,7 @@
         </activity>
         <activity android:name=".ConsentActivity" android:theme="@style/Theme.Consent"
             android:exported="false" android:excludeFromRecents="true"
-            android:taskAffinity="ua.svitlo.study.capture" />
+            android:taskAffinity="ua.svitlo.study.quick.capture" />
         <service android:name=".StudyService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-controlled floating study window with a stop action. No continuous capture."/>

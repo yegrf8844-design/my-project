@@ -19,15 +19,15 @@ test("rejects untrusted calls before forwarding", async () => {
   assert.equal((await handle(request({ question: "test", model: "other" }), env, fake)).status, 400)
   assert.equal(calls, 0)
 })
-test("returns only the validated answer and explanation", async () => {
-  const expected = { answer: "4", why: "Дві пари." }
+test("returns only the answer", async () => {
+  const expected = { answer: "4" }
   const res = await handle(request({ question: "2+2" }), env, async (url, init) => {
     assert.equal(url, "https://api.openai.com/v1/responses")
     assert.equal(init.headers.Authorization, "Bearer " + env.OPENAI_API_KEY)
     assert.equal(JSON.parse(init.body).input, "2+2")
     assert.equal(JSON.parse(init.body).store, false)
     return Response.json({ status: "completed", output: [{ content: [
-      { type: "output_text", text: JSON.stringify(expected) }
+      { type: "output_text", text: JSON.stringify({ ...expected, why: "Discard me" }) }
     ] }] })
   })
   assert.equal(res.status, 200)

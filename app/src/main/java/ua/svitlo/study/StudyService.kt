@@ -31,7 +31,10 @@ class StudyService : Service() {
     internal var window: View? = null
         private set
     private var editor: EditText? = null
-    private var answer: Explanation? = null
+    private var answer: String? = null
+    private var manualCapture = false
+    @get:androidx.annotation.VisibleForTesting
+    internal var apiFactory: () -> StudyApi = { StudyApi() }
     private var draft = ""
     private var warning = ""
     private var busy = ""
@@ -50,7 +53,7 @@ class StudyService : Service() {
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                clearSession()
+                clearSession(endCapture = true)
                 minimized = true
                 draw()
             }
@@ -153,6 +156,8 @@ class StudyService : Service() {
                             }
                         } else if (moving) {
                             panelX = params.x; panelY = params.y
+                        } else if (handle.isLongClickable && e.eventTime - e.downTime >= ViewConfiguration.getLongPressTimeout()) {
+                            handle.performLongClick()
                         } else handle.performClick()
                     }
                 }
@@ -179,13 +184,44 @@ class StudyService : Service() {
                 setImageResource(R.drawable.spark)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 pad(10)
-                contentDescription = "Відкрити Світло"
-                setOnClickListener { minimized = false; draw() }
+                contentDescription = "Світло · Знімок і відповідь"
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                setOnClickListener {
+                    if (busy.isNotBlank()) { minimized = false; draw() }
+                    else launchCapture()
+                }
+                setOnLongClickListener {
+                    minimized = false
+                    if (answer != null) clearSession()
+                    draw()
+                    true
+                }
             }
             show(button, dp(58), dp(58), false, button)
             return
         }
         val (w, h) = screenSize()
+        val result = answer
+        if (result != null) {
+            val box = stack(true).apply {
+                pad(10, 8)
+                background = round(Ink.panel, 22, Ink.line)
+            }
+            val text = box.put(label(result, 21, Ink.white, true).apply {
+                minHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+                pad(6, 0)
+                setOnClickListener { minimizeAnswer() }
+            }, share = 1f)
+            box.put(action("−") { minimizeAnswer() }.apply {
+                contentDescription = "Згорнути"; textSize = 20f
+            }, 6)
+            box.put(action("×") { stopSelf() }.apply {
+                contentDescription = "Закрити помічника"; textSize = 20f
+            }, 6)
+            show(box, min(dp(350), w - dp(16)), Win.WRAP_CONTENT, false, text)
+            return
+        }
         val layout = card().apply { pad(14) }
         val row = layout.put(stack(true))
         val handle = row.put(label("⠿  Світло", 19, Ink.mint, true).apply {
@@ -211,7 +247,6 @@ class StudyService : Service() {
             }
         }.apply { addView(content, FrameLayout.LayoutParams(-1, -2)) }
         layout.put(scroll, 8)
-        val result = answer
         if (warning.isNotBlank()) content.put(label(warning, 14, Ink.bad), 4)
         when {
             busy.isNotBlank() -> {
@@ -227,35 +262,33 @@ class StudyService : Service() {
                     draw()
                 }, 12)
             }
-            result != null -> {
-                content.put(label("ВІДПОВІДЬ", 12, Ink.mint, true), 6)
-                content.put(label(result.answer, 21, Ink.white, true).apply { setTextIsSelectable(true) }, 6)
-                content.put(label("ЧОМУ", 12, Ink.lilac, true), 16)
-                content.put(label(result.why, 16).apply { setTextIsSelectable(true) }, 6)
-                content.put(label("ШІ може помилятися. Перевір пояснення.", 13, Ink.quiet), 12)
-                content.put(action("Нове запитання", true) { clearSession(); draw() }, 16)
-                content.put(action("Виправити текст") { answer = null; draw() }, 8)
-            }
             editing -> {
                 content.put(label("ПЕРЕВІР ТЕКСТ", 12, Ink.lilac, true), 6)
                 editor = content.put(field("Уведи запитання…", multiline = true).apply {
                     setText(draft)
                 }, 8)
                 content.put(label("Прибери приватні дані. До OpenAI надійде лише текст із поля. Запит може бути платним.", 13, Ink.quiet), 10)
-                if (vault.configured) content.put(action("Надіслати й пояснити", true) { ask() }, 12)
+                if (vault.configured) content.put(action("Отримати відповідь", true) { ask(editor?.text?.toString().orEmpty()) }, 12)
                 else content.put(action("Налаштувати OpenAI", true) { openSettings() }, 12)
                 content.put(action("Очистити й повернутися") { clearSession(); draw() }, 8)
             }
             else -> {
                 content.put(label("Мова завдання", 15, Ink.quiet), 4)
                 content.put(languages(), 8)
-                content.put(action("Зробити знімок", true) { launchCapture() }, 14)
+                content.put(action("Вибрати ділянку") { launchCapture(manual = true) }, 14)
                 content.put(action("Ввести запитання") { editing = true; warning = ""; draw() }, 8)
-                content.put(label("Захоплення одного кадру лише з твого дозволу.", 13, Ink.quiet), 10)
+                if (SnapshotService.current != null) {
+                    content.put(action("Завершити сеанс") {
+                        clearSession(endCapture = true)
+                        minimized = true
+                        draw()
+                    }, 8)
+                }
+                content.put(label("Дотик до зірки відразу надсилає розпізнаний текст до ШІ. Затисни зірку для меню.", 13, Ink.quiet), 10)
             }
         }
         show(layout, min(dp(364), w - dp(16)), Win.WRAP_CONTENT,
-            editing && result == null && busy.isBlank(), handle)
+            editing && busy.isBlank(), handle)
     }
 
     private fun languages() = stack(true).apply {
@@ -277,33 +310,52 @@ class StudyService : Service() {
             .onFailure { toast("Відкрий налаштування ШІ в застосунку «Світло».") }
     }
 
-    private fun launchCapture() {
+    private fun minimizeAnswer() {
+        clearSession()
+        minimized = true
+        draw()
+    }
+
+    private fun launchCapture(manual: Boolean = false) {
+        if (request != null || busy.isNotBlank()) return
+        val active = SnapshotService.current
+        if (active != null) {
+            val token = beginRequest(manual)
+            if (token >= 0) active.shoot(token)
+            return
+        }
         val initial = generation
-        runCatching { startActivity(captureIntent()) }
+        runCatching { startActivity(captureIntent().putExtra("manual", manual)) }
         main.postDelayed({
-            if (initial == generation && request == null && fullFrame == null && !editing) {
+            if (initial == generation && request == null && fullFrame == null) {
+                minimized = false
                 warning = "Якщо MIUI блокує вікно, натисни «Знімок» у сповіщенні."
                 draw()
             }
-        }, 2000)
+        }, 3000)
     }
 
-    fun beginConsent(): Long {
+    fun beginRequest(manual: Boolean): Long {
         if (current !== this || request != null || busy.isNotBlank() || fullFrame != null) return -1
-        detach()
-        generation++
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return -1
+        clearSession()
+        manualCapture = manual
         val token = SystemClock.elapsedRealtimeNanos()
         request = token
-        warning = ""
         main.postDelayed({ if (awaits(token)) received(token, null, "Час очікування минув.") }, 120000)
         return token
     }
+
     fun awaits(id: Long) = current === this && request == id
     fun received(id: Long, image: Bitmap?, message: String?) {
         if (!awaits(id)) { image?.recycle(); return }
         request = null
         minimized = false
         warning = message.orEmpty()
+        if (image != null && !manualCapture) {
+            recognize(image, quick = true)
+            return
+        }
         fullFrame = image
         draw()
     }
@@ -331,7 +383,7 @@ class StudyService : Service() {
         show(box, Win.MATCH_PARENT, Win.MATCH_PARENT, false)
     }
 
-    private fun recognize(bitmap: Bitmap) {
+    private fun recognize(bitmap: Bitmap, quick: Boolean = false) {
         val version = ++generation
         val language = lang
         editing = true
@@ -340,7 +392,7 @@ class StudyService : Service() {
         busy = "Розпізнаю текст на телефоні…"
         draw()
         worker.execute {
-            val result = try { Recognition.read(applicationContext, bitmap, language) }
+            val result = try { Recognition.read(applicationContext, bitmap, language, quick) }
                 catch (_: Exception) { null } catch (_: LinkageError) { null }
                 finally { bitmap.recycle() }
             main.post {
@@ -351,20 +403,21 @@ class StudyService : Service() {
                     result == null -> "Помилка розпізнавання. Введи текст вручну."
                     result.isBlank() -> "Текст не знайдено. Спробуй іншу мову або введи текст."
                     result.length > Protocol.LIMIT -> "Текст обрізано до 4000 символів."
+                    quick && !vault.configured -> "Для відповіді підключи OpenAI."
                     else -> ""
                 }
-                draw()
+                if (quick && warning.isEmpty()) ask(draft) else draw()
             }
         }
     }
 
-    private fun ask() {
-        val question = editor?.text?.toString()?.trim().orEmpty()
+    private fun ask(raw: String) {
+        val question = raw.trim()
         if (question.isEmpty()) { editor?.error = "Додай запитання"; return }
         val version = ++generation
-        val api = StudyApi()
+        val api = apiFactory()
         connection = api
-        busy = "Готую пояснення…"
+        busy = "Шукаю відповідь…"
         warning = ""
         draw()
         worker.execute {
@@ -388,16 +441,23 @@ class StudyService : Service() {
                 busy = ""
                 warning = failure
                 answer = reply
+                if (reply != null) {
+                    draft = ""
+                    editing = false
+                }
                 draw()
             }
         }
     }
 
-    private fun clearSession() {
+    private fun clearSession(endCapture: Boolean = false) {
         generation++
         detach()
         request = null
-        stopService(captureService)
+        if (endCapture) {
+            SnapshotService.current?.end()
+            stopService(captureService)
+        }
         connection?.cancel()
         connection = null
         fullFrame?.recycle()
@@ -417,7 +477,7 @@ class StudyService : Service() {
     override fun onDestroy() {
         if (current === this) reference.clear()
         if (listening) unregisterReceiver(screenOff)
-        clearSession()
+        clearSession(endCapture = true)
         main.removeCallbacksAndMessages(null)
         worker.shutdown()
         stopForeground(STOP_FOREGROUND_REMOVE)

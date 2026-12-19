@@ -137,7 +137,7 @@ jobs:
         run: |
           cd dist
           sha256sum --check SHA256.txt
-          gh release create svitlo-v1.0 Svitlo.apk SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Світло 1.0 · Android ARM64" \
-            --notes "Підписана тестова збірка для Redmi Note 9T. Завантаж Svitlo.apk. Інструкція та код у гілці svitlo. Ключа OpenAI у файлі немає. Ця збірка має окремий підпис."
-          gh release view svitlo-v1.0 --repo "$GITHUB_REPOSITORY" --json assets,url
+          gh release create svitlo-v1.1 Svitlo.apk SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Світло 1.1 · Android ARM64" \
+            --notes "Дотик до зірки надсилає розпізнаний текст і повертає коротку відповідь. Один дозвіл на сеанс. Затисни зірку для меню. Встановлюється поруч із версією 1.0. Потрібне окреме налаштування OpenAI."
+          gh release view svitlo-v1.1 --repo "$GITHUB_REPOSITORY" --json assets,url

@@ -54,7 +54,11 @@ class StudyTest {
         val direct = Protocol.request("Як?", true)
         assertFalse(direct.getBoolean("store"))
         assertEquals("Як?", direct.getString("input"))
-        assertTrue(direct.getJSONObject("text").getJSONObject("format").getBoolean("strict"))
+        val format = direct.getJSONObject("text").getJSONObject("format")
+        assertTrue(format.getBoolean("strict"))
+        val schema = format.getJSONObject("schema")
+        assertEquals(setOf("answer"), schema.getJSONObject("properties").keySet())
+        assertEquals(1, schema.getJSONArray("required").length())
         assertThrows(IllegalArgumentException::class.java) { Protocol.request(" ", false) }
         assertThrows(IllegalArgumentException::class.java) { Protocol.request("x".repeat(4001), true) }
     }
@@ -64,9 +68,10 @@ class StudyTest {
         val payload = JSONObject().put("answer", "4").put("why", "Дві пари.")
         response.getJSONArray("output").getJSONObject(1).getJSONArray("content")
             .getJSONObject(0).put("text", payload.toString())
-        val expected = Explanation("4", "Дві пари.")
+        val expected = "4"
         assertEquals(expected, Protocol.parse(response, true))
         assertEquals(expected, Protocol.parse(payload, false))
+        assertEquals(expected, Protocol.parse(JSONObject().put("answer", "4"), false))
     }
 
     @Test fun incompleteOrRefusedIsNotAnAnswer() {

@@ -75,7 +75,7 @@ class DeviceTest {
             assertTrue(Settings.canDrawOverlays(ctx))
             launch()
             find(By.text("Показати плаваючу кнопку")).click()
-            find(By.desc("Відкрити Світло"))
+            find(By.desc("Світло · Знімок і відповідь"))
             test()
         } finally {
             ctx.stopService(Intent(ctx, StudyService::class.java))
@@ -90,12 +90,22 @@ class DeviceTest {
         instrumentation.runOnMainSync {
             val view = checkNotNull(StudyService.current?.window) { "No attached overlay" }
             assertTrue(view.isShown && view.isAttachedToWindow)
-            assertEquals("Відкрити Світло", view.contentDescription)
+            assertEquals("Світло · Знімок і відповідь", view.contentDescription)
             val point = IntArray(2)
             view.getLocationOnScreen(point)
             center = android.graphics.Point(point[0] + view.width / 2, point[1] + view.height / 2)
         }
         return center
+    }
+
+    private fun holdStar(point: android.graphics.Point = buttonCenter()) {
+        assertTrue(device.swipe(point.x, point.y, point.x, point.y, 170))
+    }
+
+    private fun allowProjection() {
+        val allow = device.wait(Until.findObject(By.res("android", "button1")), 5000)
+            ?: find(By.text(java.util.regex.Pattern.compile("(?i)start now")))
+        allow.click()
     }
 
     @Test fun floatingControls() = withAssistant {
@@ -106,28 +116,79 @@ class DeviceTest {
             device.waitForIdle()
             val moved = buttonCenter()
             assertTrue("Initial $from / final $moved / target X $targetX", kotlin.math.abs(moved.x - from.x) > 80)
-            assertTrue(device.click(moved.x, moved.y))
+            holdStar(moved)
             find(By.text("Ввести запитання")).click()
             find(By.clazz("android.widget.EditText")).text = "Тест"
             find(By.desc("Згорнути")).click()
             device.waitForIdle()
             val restored = buttonCenter()
-            assertTrue(device.click(restored.x, restored.y))
+            holdStar(restored)
             find(By.text("Тест"))
             find(By.text("Очистити й повернутися")).click()
             find(By.desc("Закрити помічника")).click()
             assertTrue(device.wait(Until.gone(By.desc("Закрити помічника")), 5000))
     }
 
-    @Test fun captureWithConsent() = withAssistant {
-            find(By.desc("Відкрити Світло")).click()
-            find(By.text("Зробити знімок")).click()
-            val allow = device.wait(Until.findObject(By.res("android", "button1")), 4000)
-                ?: find(By.text(java.util.regex.Pattern.compile("(?i)start now")))
-            allow.click()
-            find(By.textStartsWith("Розпізнати"), 12000)
-            find(By.text("Скасувати")).click()
-            find(By.desc("Закрити помічника")).click()
-            assertTrue(device.wait(Until.gone(By.desc("Закрити помічника")), 5000))
+    @Test fun manualSelectionIsStillAvailable() = withAssistant {
+        device.waitForIdle()
+        holdStar()
+        find(By.text("Вибрати ділянку")).click()
+        allowProjection()
+        find(By.textStartsWith("Розпізнати"), 15000)
+        find(By.text("Скасувати")).click()
+        find(By.desc("Закрити помічника")).click()
+        assertTrue(device.wait(Until.gone(By.desc("Закрити помічника")), 5000))
+    }
+
+    @Test fun twoDifferentScreensOneConsentAndAnswerOnly() {
+        val vault = Vault(ctx)
+        val preferences = ctx.getSharedPreferences("float", Context.MODE_PRIVATE)
+        preferences.edit().putInt("lang", Language.EN.ordinal).commit()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            vault.save(Access("https://example.org/ask", "x".repeat(36)))
+            withAssistant {
+                val fake = object : StudyApi() {
+                    override fun ask(credentials: Access, question: String): String {
+                        calls.incrementAndGet()
+                        return when {
+                            question.contains("Alpha", true) -> "A17"
+                            question.contains("Beta", true) -> "B28"
+                            else -> "OCR mismatch"
+                        }
+                    }
+                }
+                instrumentation.runOnMainSync {
+                    checkNotNull(StudyService.current).apiFactory = { fake }
+                }
+                ctx.startActivity(Intent(ctx, SampleActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                find(By.text("Question Alpha"))
+                device.waitForIdle()
+                val star = buttonCenter()
+                assertTrue(device.click(star.x, star.y))
+                allowProjection()
+                find(By.text("A17"), 25000)
+                assertFalse(device.hasObject(By.text("ЧОМУ")))
+                assertFalse(device.hasObject(By.text("ПЕРЕВІР ТЕКСТ")))
+                var session: SnapshotService? = null
+                instrumentation.runOnMainSync { session = checkNotNull(SnapshotService.current) }
+                find(By.desc("Згорнути")).click()
+                device.waitForIdle()
+                find(By.text("Question Alpha")).click()
+                find(By.text("Question Beta"))
+                val next = buttonCenter()
+                assertTrue(device.click(next.x, next.y))
+                // No permission dialog, crop screen or send button is handled on this path.
+                find(By.text("B28"), 20000)
+                assertEquals(2, calls.get())
+                instrumentation.runOnMainSync { assertSame(session, SnapshotService.current) }
+                find(By.desc("Закрити помічника")).click()
+                device.waitForIdle()
+                instrumentation.runOnMainSync { assertNull(SnapshotService.current) }
+            }
+        } finally {
+            vault.clear()
+            preferences.edit().remove("lang").commit()
+        }
     }
 }
